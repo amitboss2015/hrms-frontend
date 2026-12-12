@@ -297,6 +297,14 @@
     const newIncrement = Number(document.getElementById("sr-allw").value);
     if (!empCode) return msg("err", "Select an employee");
     if (Number.isNaN(newBaseSalary)) return msg("err", "Enter valid basic salary");
+    const e0 = findEmp(empCode);
+    const curTotal = e0
+      ? Number(e0.baseSalary ?? e0.base_salary ?? 0) + Number(e0.allowance ?? e0.increment ?? 0)
+      : 0;
+    const nextTotal = newBaseSalary + (Number.isNaN(newIncrement) ? 0 : newIncrement);
+    if (Math.abs(nextTotal - curTotal) < 0.005) {
+      return msg("err", "New salary is same as current — change basic or allowance before applying");
+    }
     msg("", "");
     try {
       const res = await fetch(API + "/salary-revisions/single", {
@@ -312,13 +320,33 @@
           remarks: document.getElementById("sr-remarks").value || "Manual salary revision",
         }),
       });
-      const data = await res.json();
-      if (!res.ok || data.success === false) throw new Error(data.message || data.errors?.[0] || "Failed");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.message || data.errors?.[0] || "Revision failed (" + res.status + ")");
+      }
+      if (!data.revision) {
+        throw new Error(data.message || "No change saved (values may match current salary)");
+      }
+      const savedCode = empCode;
       msg(
         "ok",
-        `Revised ${empCode}: ${inr(data.revision?.previousTotal)} → ${inr(data.revision?.newTotal)} (${data.revision?.growthPercent}%)`
+        `Saved revision: ${inr(data.revision.previousTotal)} → ${inr(data.revision.newTotal)} (${Number(
+          data.revision.growthPercent || 0
+        ).toFixed(2)}% growth). Opening history…`
       );
       await loadEmployees();
+      // Refresh one-by-one form to new current, then show history for this employee
+      const sel = document.getElementById("sr-emp");
+      if (sel) {
+        sel.innerHTML = empOptions(savedCode);
+        sel.value = savedCode;
+        onEmpChange();
+      }
+      document.getElementById("sr-hist-emp") && (document.getElementById("sr-hist-emp").innerHTML = empOptions(savedCode));
+      const histSel = document.getElementById("sr-hist-emp");
+      if (histSel) histSel.value = savedCode;
+      switchTab("history");
+      await loadGrowth(savedCode);
     } catch (e) {
       msg("err", e.message);
     }
@@ -380,20 +408,31 @@
   }
 
   async function loadGrowth(code) {
+    msg("", "");
     try {
       const res = await fetch(API + "/salary-revisions/employee/" + encodeURIComponent(code) + "/growth", {
         headers: headers(),
       });
-      if (!res.ok) throw new Error("Failed to load growth");
-      const data = await res.json();
+      const raw = await res.text();
+      let data = null;
+      try {
+        data = raw ? JSON.parse(raw) : null;
+      } catch (_) {}
+      if (!res.ok) {
+        throw new Error(
+          (data && (data.message || data.error)) ||
+            "Failed to load growth (" + res.status + ")"
+        );
+      }
       const g = document.getElementById("sr-growth");
       g.style.display = "grid";
       const og = Number(data.overallGrowthPercent || 0);
+      const last = Number(data.lastRevisionGrowthPercent || 0);
       g.innerHTML = `
         <div><div class="k">Current total</div><div class="v">${inr(data.currentTotal)}</div></div>
         <div><div class="k">Starting total</div><div class="v">${inr(data.startingTotal)}</div></div>
         <div><div class="k">Overall growth</div><div class="v ${og >= 0 ? "pos" : "neg"}">${og.toFixed(2)}%</div></div>
-        <div><div class="k">Revisions</div><div class="v">${data.revisionCount || 0}</div></div>`;
+        <div><div class="k">Last revision / count</div><div class="v ${last >= 0 ? "pos" : "neg"}">${last.toFixed(2)}% · ${data.revisionCount || 0}</div></div>`;
       renderHistoryRows(data.history || []);
     } catch (e) {
       msg("err", e.message);
@@ -402,14 +441,26 @@
 
   async function loadRecent() {
     const code = document.getElementById("sr-hist-emp")?.value || "";
+    if (code) {
+      await loadGrowth(code);
+      return;
+    }
     try {
-      const q = code ? `?empCode=${encodeURIComponent(code)}&limit=50` : "?limit=50";
-      const res = await fetch(API + "/salary-revisions" + q, { headers: headers() });
-      if (!res.ok) return;
-      const rows = await res.json();
+      const res = await fetch(API + "/salary-revisions?limit=50", { headers: headers() });
+      const raw = await res.text();
+      let rows = [];
+      try {
+        rows = raw ? JSON.parse(raw) : [];
+      } catch (_) {}
+      if (!res.ok) {
+        msg("err", "Failed to load history (" + res.status + ")");
+        return;
+      }
       document.getElementById("sr-growth").style.display = "none";
-      renderHistoryRows(rows);
-    } catch (_) {}
+      renderHistoryRows(Array.isArray(rows) ? rows : []);
+    } catch (e) {
+      msg("err", e.message || "Failed to load history");
+    }
   }
 
   async function openModal() {
