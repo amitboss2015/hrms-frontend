@@ -64,7 +64,7 @@ function LandingPage() {
                          px-8 py-4 rounded-xl font-semibold text-lg shadow-lg shadow-indigo-500/30 
                          transition-all hover:scale-105 flex items-center gap-2"
             >
-              Create Your Company Free
+              Start Free Trial
               <span>→</span>
             </Link>
             <a 
@@ -247,7 +247,7 @@ function LandingPage() {
                        hover:from-emerald-600 hover:to-teal-600 px-8 py-4 rounded-xl font-semibold 
                        text-lg shadow-lg shadow-emerald-500/30 transition-all hover:scale-105"
           >
-            Create Your Company Now
+            Start Free Trial
             <span>→</span>
           </Link>
         </div>
