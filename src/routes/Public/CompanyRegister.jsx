@@ -1,338 +1,307 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, "") || (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ? 'http://localhost:8080/api' : '/api');
+const API_BASE =
+  import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, "") ||
+  (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+    ? "http://localhost:8080/api"
+    : "/api");
 
 /**
- * Company Self-Registration Page
- * Allows new customers to create their company account
+ * Minimal free-trial signup: phone OTP + email OTP only.
+ * System assigns company name; activation link + credentials emailed.
  */
 function CompanyRegister() {
-  const navigate = useNavigate();
+  const [step, setStep] = useState(1); // 1 phone, 2 phone otp, 3 email, 4 email otp, 5 done
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [phoneOtp, setPhoneOtp] = useState("");
+  const [emailOtp, setEmailOtp] = useState("");
+  const [phoneToken, setPhoneToken] = useState("");
+  const [emailToken, setEmailToken] = useState("");
   const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
   const [error, setError] = useState("");
-  const [registeredEmail, setRegisteredEmail] = useState("");
-  
-  const [form, setForm] = useState({
-    companyName: "",
-    adminName: "",
-    email: "",
-    phone: "",
-    password: "",
-    confirmPassword: "",
-  });
+  const [info, setInfo] = useState("");
+  const [devOtp, setDevOtp] = useState("");
+  const [doneEmail, setDoneEmail] = useState("");
+  const [companyHint, setCompanyHint] = useState("");
 
-  const [errors, setErrors] = useState({});
-
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setForm(prev => ({ ...prev, [name]: value }));
-    // Clear error for this field
-    if (errors[name]) {
-      setErrors(prev => ({ ...prev, [name]: "" }));
+  const api = async (path, body) => {
+    const res = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) {
+      throw new Error(data.message || "Request failed");
     }
+    return data;
   };
 
-  const validate = () => {
-    const newErrors = {};
-    
-    if (!form.companyName.trim()) {
-      newErrors.companyName = "Company name is required";
-    }
-    if (!form.adminName.trim()) {
-      newErrors.adminName = "Your name is required";
-    }
-    if (!form.email.trim()) {
-      newErrors.email = "Email is required";
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
-      newErrors.email = "Please enter a valid email";
-    }
-    if (form.phone && form.phone.length < 10) {
-      newErrors.phone = "Phone number must be at least 10 digits";
-    }
-    if (!form.password) {
-      newErrors.password = "Password is required";
-    } else if (form.password.length < 8) {
-      newErrors.password = "Password must be at least 8 characters";
-    }
-    if (form.password !== form.confirmPassword) {
-      newErrors.confirmPassword = "Passwords do not match";
-    }
-    
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
-  };
-
-  const handleSubmit = async (e) => {
+  const sendPhoneOtp = async (e) => {
     e.preventDefault();
-    
-    if (!validate()) return;
-    
-    setLoading(true);
     setError("");
-    
+    setInfo("");
+    setDevOtp("");
+    setLoading(true);
     try {
-      const response = await fetch(`${API_BASE}/public/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          companyName: form.companyName,
-          adminName: form.adminName,
-          email: form.email,
-          phone: form.phone,
-          password: form.password,
-        }),
-      });
-      
-      const data = await response.json();
-      
-      if (response.ok && data.success) {
-        setSuccess(true);
-        setRegisteredEmail(form.email);
-      } else {
-        setError(data.message || "Registration failed. Please try again.");
+      const data = await api("/public/trial/otp/send", { channel: "PHONE", phone });
+      setInfo(data.message || "OTP sent to your mobile");
+      if (data.devOtp) setDevOtp(data.devOtp);
+      if (data.smsConfigured === false) {
+        setInfo(
+          (data.message || "") +
+            " SMS gateway not configured on server — ask admin to set MSG91, or enable app.trial.dev-expose-otp for testing."
+        );
       }
+      setStep(2);
     } catch (err) {
-      console.error("Registration error:", err);
-      setError("Network error. Please check your connection and try again.");
+      setError(err.message);
     } finally {
       setLoading(false);
     }
   };
 
-  // Success State
-  if (success) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 
-                      flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md text-center">
-          <div className="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-6">
-            <span className="text-5xl">✉️</span>
-          </div>
-          
-          <h1 className="text-2xl font-bold text-slate-800 mb-2">Check Your Email!</h1>
-          
-          <p className="text-slate-600 mb-6">
-            We've sent an activation link to:
-            <br />
-            <strong className="text-indigo-600">{registeredEmail}</strong>
-          </p>
-          
-          <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 mb-6 text-left">
-            <p className="text-amber-800 text-sm">
-              <strong>⏰ Important:</strong> The activation link expires in 24 hours. 
-              If you don't see the email, check your spam folder.
-            </p>
-          </div>
-          
-          <div className="space-y-3">
-            <button
-              onClick={() => window.location.href = "https://mail.google.com"}
-              className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 text-white py-3 rounded-lg 
-                         font-semibold hover:from-indigo-700 hover:to-purple-700 transition"
-            >
-              Open Gmail →
-            </button>
-            
-            <Link
-              to="/login"
-              className="block w-full border border-slate-300 text-slate-600 py-3 rounded-lg 
-                         font-medium hover:bg-slate-50 transition"
-            >
-              Back to Login
-            </Link>
-          </div>
-          
-          <p className="text-slate-400 text-sm mt-6">
-            Didn't receive the email?{" "}
-            <button 
-              onClick={async () => {
-                try {
-                  await fetch(`${API_BASE}/public/resend-activation?email=${encodeURIComponent(registeredEmail)}`, {
-                    method: "POST"
-                  });
-                  alert("Activation email resent!");
-                } catch (e) {
-                  alert("Failed to resend. Please try again later.");
-                }
-              }}
-              className="text-indigo-600 hover:underline"
-            >
-              Resend activation link
-            </button>
-          </p>
-        </div>
-      </div>
-    );
-  }
+  const verifyPhoneOtp = async (e) => {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+    try {
+      const data = await api("/public/trial/otp/verify", {
+        channel: "PHONE",
+        phone,
+        otp: phoneOtp,
+      });
+      setPhoneToken(data.verifiedToken);
+      setStep(3);
+      setInfo("Mobile verified. Now enter your email.");
+      setDevOtp("");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  // Registration Form
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 
-                    flex items-center justify-center p-4 relative overflow-hidden">
-      {/* Background decoration */}
-      <div className="absolute inset-0 overflow-hidden">
-        <div className="absolute -top-40 -right-40 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl"></div>
-        <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-purple-600/20 rounded-full blur-3xl"></div>
-      </div>
-      
-      <div className="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md relative z-10">
-        {/* Header */}
+  const sendEmailOtp = async (e) => {
+    e.preventDefault();
+    setError("");
+    setDevOtp("");
+    setLoading(true);
+    try {
+      const data = await api("/public/trial/otp/send", { channel: "EMAIL", email });
+      setInfo(data.message || "OTP sent to your email");
+      if (data.devOtp) setDevOtp(data.devOtp);
+      setStep(4);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const verifyEmailAndRegister = async (e) => {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+    try {
+      const verified = await api("/public/trial/otp/verify", {
+        channel: "EMAIL",
+        email,
+        otp: emailOtp,
+      });
+      setEmailToken(verified.verifiedToken);
+
+      const reg = await api("/public/trial/register", {
+        phone,
+        email,
+        phoneToken,
+        emailToken: verified.verifiedToken,
+      });
+      setDoneEmail(email);
+      setCompanyHint(reg.subdomain || "");
+      setStep(5);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const shell = (title, subtitle, children) => (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md">
         <div className="text-center mb-6">
-          <Link to="/" className="inline-flex items-center gap-2 mb-4">
-            <div className="w-10 h-10 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-xl flex items-center justify-center">
-              <span className="text-xl font-bold text-white">C</span>
-            </div>
-            <span className="text-xl font-bold text-slate-800">ChandraHR</span>
-          </Link>
-          
-          <h1 className="text-2xl font-bold text-slate-800 mb-1">Create Your Company</h1>
-          <p className="text-slate-500">Start your free 14-day trial. No credit card required.</p>
+          <div className="w-12 h-12 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-xl flex items-center justify-center mx-auto mb-3">
+            <span className="text-xl font-bold text-white">C</span>
+          </div>
+          <h1 className="text-2xl font-bold text-slate-800">{title}</h1>
+          <p className="text-slate-500 text-sm mt-1">{subtitle}</p>
         </div>
-
-        {/* Error Message */}
         {error && (
-          <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg p-3 mb-4 text-sm">
-            {error}
+          <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>
+        )}
+        {info && !error && (
+          <div className="mb-4 p-3 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 text-sm">{info}</div>
+        )}
+        {devOtp && (
+          <div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-sm">
+            Dev OTP: <strong className="tracking-widest">{devOtp}</strong>
           </div>
         )}
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <InputField
-            label="Company Name"
-            name="companyName"
-            value={form.companyName}
-            onChange={handleChange}
-            placeholder="Acme Corporation"
-            error={errors.companyName}
-            icon="🏢"
-          />
-          
-          <InputField
-            label="Your Name"
-            name="adminName"
-            value={form.adminName}
-            onChange={handleChange}
-            placeholder="John Doe"
-            error={errors.adminName}
-            icon="👤"
-          />
-          
-          <InputField
-            label="Work Email"
-            name="email"
-            type="email"
-            value={form.email}
-            onChange={handleChange}
-            placeholder="john@acme.com"
-            error={errors.email}
-            icon="✉️"
-          />
-          
-          <InputField
-            label="Phone Number (optional)"
-            name="phone"
-            type="tel"
-            value={form.phone}
-            onChange={handleChange}
-            placeholder="+91 98765 43210"
-            error={errors.phone}
-            icon="📱"
-          />
-          
-          <InputField
-            label="Password"
-            name="password"
-            type="password"
-            value={form.password}
-            onChange={handleChange}
-            placeholder="Min. 8 characters"
-            error={errors.password}
-            icon="🔒"
-          />
-          
-          <InputField
-            label="Confirm Password"
-            name="confirmPassword"
-            type="password"
-            value={form.confirmPassword}
-            onChange={handleChange}
-            placeholder="Re-enter password"
-            error={errors.confirmPassword}
-            icon="🔒"
-          />
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 text-white py-3 rounded-lg 
-                       font-semibold hover:from-indigo-700 hover:to-purple-700 transition
-                       disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-          >
-            {loading ? (
-              <>
-                <span className="animate-spin">⏳</span>
-                Creating your account...
-              </>
-            ) : (
-              <>
-                Create My Company
-                <span>→</span>
-              </>
-            )}
-          </button>
-        </form>
-
-        {/* Footer */}
-        <p className="text-center text-slate-500 text-sm mt-6">
+        {children}
+        <p className="text-center text-sm text-slate-500 mt-6">
           Already have an account?{" "}
-          <Link to="/login" className="text-indigo-600 hover:underline font-medium">
-            Sign in
+          <Link to="/login" className="text-indigo-600 font-medium hover:underline">
+            Login
           </Link>
-        </p>
-
-        {/* Terms */}
-        <p className="text-center text-slate-400 text-xs mt-4">
-          By creating an account, you agree to our{" "}
-          <a href="#" className="text-indigo-500 hover:underline">Terms of Service</a>
-          {" "}and{" "}
-          <a href="#" className="text-indigo-500 hover:underline">Privacy Policy</a>
         </p>
       </div>
     </div>
   );
-}
 
-// Input Field Component
-function InputField({ label, name, type = "text", value, onChange, placeholder, error, icon }) {
-  return (
-    <div>
-      <label className="block text-sm font-medium text-slate-700 mb-1">
-        {label}
-      </label>
-      <div className="relative">
-        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-lg">
-          {icon}
-        </span>
-        <input
-          type={type}
-          name={name}
-          value={value}
-          onChange={onChange}
-          placeholder={placeholder}
-          className={`w-full pl-10 pr-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 
-                     transition ${error 
-                       ? "border-red-300 focus:ring-red-500" 
-                       : "border-slate-300 focus:ring-indigo-500"
-                     }`}
-        />
+  if (step === 5) {
+    return shell(
+      "Check your email",
+      "Activation link sent — then we email login details",
+      <div className="text-center space-y-4">
+        <div className="text-5xl">✉️</div>
+        <p className="text-slate-600 text-sm">
+          We sent an activation link to <strong className="text-indigo-600">{doneEmail}</strong>.
+        </p>
+        <ol className="text-left text-sm text-slate-600 space-y-2 bg-slate-50 rounded-xl p-4 border">
+          <li>1. Open the activation link in your email</li>
+          <li>2. Your company is created automatically</li>
+          <li>3. You receive username, password, company ID &amp; login URL</li>
+          <li>4. Login at /login and start Employees → Attendance → Payroll</li>
+        </ol>
+        {companyHint && (
+          <p className="text-xs text-slate-500">
+            Provisional company code: <code>{companyHint}</code>
+          </p>
+        )}
+        <Link
+          to="/login"
+          className="inline-block mt-2 px-5 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium"
+        >
+          Go to Login
+        </Link>
       </div>
-      {error && (
-        <p className="text-red-500 text-xs mt-1">{error}</p>
-      )}
-    </div>
+    );
+  }
+
+  if (step === 1) {
+    return shell(
+      "Start free trial",
+      "Only mobile + email — we create your company",
+      <form onSubmit={sendPhoneOtp} className="space-y-4">
+        <label className="block text-sm">
+          <span className="font-medium text-slate-700">Mobile number</span>
+          <div className="mt-1 flex gap-2">
+            <span className="px-3 py-2 bg-slate-100 border rounded-lg text-slate-600 text-sm">+91</span>
+            <input
+              className="flex-1 border rounded-lg px-3 py-2"
+              placeholder="10-digit mobile"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+              required
+            />
+          </div>
+        </label>
+        <button
+          disabled={loading || phone.length !== 10}
+          className="w-full py-3 rounded-xl bg-indigo-600 text-white font-semibold disabled:opacity-50"
+        >
+          {loading ? "Sending…" : "Send OTP"}
+        </button>
+      </form>
+    );
+  }
+
+  if (step === 2) {
+    return shell(
+      "Verify mobile",
+      `OTP sent to +91 ${phone}`,
+      <form onSubmit={verifyPhoneOtp} className="space-y-4">
+        <label className="block text-sm">
+          <span className="font-medium text-slate-700">Enter OTP</span>
+          <input
+            className="mt-1 w-full border rounded-lg px-3 py-2 tracking-widest text-center text-lg"
+            value={phoneOtp}
+            onChange={(e) => setPhoneOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            placeholder="6-digit code"
+            required
+          />
+        </label>
+        <button
+          disabled={loading || phoneOtp.length < 4}
+          className="w-full py-3 rounded-xl bg-indigo-600 text-white font-semibold disabled:opacity-50"
+        >
+          {loading ? "Verifying…" : "Verify mobile"}
+        </button>
+        <button type="button" className="w-full text-sm text-slate-500" onClick={() => setStep(1)}>
+          Change number
+        </button>
+      </form>
+    );
+  }
+
+  if (step === 3) {
+    return shell(
+      "Verify email",
+      "We'll send a code to confirm your email",
+      <form onSubmit={sendEmailOtp} className="space-y-4">
+        <label className="block text-sm">
+          <span className="font-medium text-slate-700">Work email</span>
+          <input
+            type="email"
+            className="mt-1 w-full border rounded-lg px-3 py-2"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@company.com"
+            required
+          />
+        </label>
+        <button
+          disabled={loading || !email.includes("@")}
+          className="w-full py-3 rounded-xl bg-indigo-600 text-white font-semibold disabled:opacity-50"
+        >
+          {loading ? "Sending…" : "Send email OTP"}
+        </button>
+      </form>
+    );
+  }
+
+  // step 4
+  return shell(
+    "Confirm email OTP",
+    `Code sent to ${email}`,
+    <form onSubmit={verifyEmailAndRegister} className="space-y-4">
+      <label className="block text-sm">
+        <span className="font-medium text-slate-700">Enter email OTP</span>
+        <input
+          className="mt-1 w-full border rounded-lg px-3 py-2 tracking-widest text-center text-lg"
+          value={emailOtp}
+          onChange={(e) => setEmailOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+          placeholder="6-digit code"
+          required
+        />
+      </label>
+      <p className="text-xs text-slate-500">
+        After this we create a unique company for you and email an activation link. Login password is
+        sent after you activate.
+      </p>
+      <button
+        disabled={loading || emailOtp.length < 4}
+        className="w-full py-3 rounded-xl bg-indigo-600 text-white font-semibold disabled:opacity-50"
+      >
+        {loading ? "Creating trial…" : "Create my free company"}
+      </button>
+      <button type="button" className="w-full text-sm text-slate-500" onClick={() => setStep(3)}>
+        Change email
+      </button>
+    </form>
   );
 }
 
