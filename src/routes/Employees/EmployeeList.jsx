@@ -7,6 +7,7 @@ import { saveAs } from "file-saver";
 
 import { TEMPLATE_COLUMNS } from "./employeeTemplateSchema";
 import { TEMPLATE_TO_MODEL } from "./employeeTemplateMappings";
+import SalaryRevisionModal from "./SalaryRevisionModal";
 
 const getApiBase = () => {
   if (import.meta.env?.VITE_API_BASE_URL) return import.meta.env.VITE_API_BASE_URL;
@@ -96,6 +97,7 @@ const adaptApiEmployee = (e) => ({
   status: e.status ?? "",
   salary_basis: (e.salaryBasis ?? "").toUpperCase(),
   base_salary: Number(e.baseSalary ?? 0),
+  increment: Number(e.increment ?? 0),
   hourly_rate: Number(e.hourlyRate ?? 0),
   email: e.email ?? "",
   phone: e.phone ?? "",
@@ -176,6 +178,9 @@ export default function EmployeeList() {
   const [filterDept, setFilterDept] = useState("ALL");
   const [viewMode, setViewMode] = useState("table"); // table or cards
   
+  // Salary revision modal
+  const [showSalaryModal, setShowSalaryModal] = useState(false);
+
   // Import Modal State
   const [showImportModal, setShowImportModal] = useState(false);
   const [importFile, setImportFile] = useState(null);
@@ -516,7 +521,8 @@ export default function EmployeeList() {
     if (emp.salary_basis === "HOURLY") {
       return emp.hourly_rate ? `₹${emp.hourly_rate}/hr` : "-";
     }
-    return emp.base_salary ? `₹${Number(emp.base_salary).toLocaleString('en-IN')}` : "-";
+    const total = Number(emp.base_salary || 0) + Number(emp.increment || 0);
+    return total ? `₹${total.toLocaleString("en-IN")}` : "-";
   };
 
   return (
@@ -608,6 +614,12 @@ export default function EmployeeList() {
               className="px-4 py-2 bg-gradient-to-r from-violet-500 to-violet-600 text-white rounded-lg hover:shadow-md transition-all text-sm font-medium flex items-center gap-2"
             >
               📤 Import Employees
+            </button>
+            <button
+              onClick={() => setShowSalaryModal(true)}
+              className="px-4 py-2 bg-gradient-to-r from-blue-500 to-indigo-600 text-white rounded-lg hover:shadow-md transition-all text-sm font-medium flex items-center gap-2"
+            >
+              💰 Update Salary
             </button>
             <button
               onClick={fetchEmployees}
@@ -1202,6 +1214,15 @@ export default function EmployeeList() {
           </div>
         </div>
       )}
+
+      <SalaryRevisionModal
+        open={showSalaryModal}
+        onClose={() => setShowSalaryModal(false)}
+        employees={employees}
+        onDone={() => {
+          fetchEmployees();
+        }}
+      />
     </div>
   );
 }

@@ -26,6 +26,23 @@ export default function EmployeeProfile() {
   const { state } = useLocation();
   const [emp, setEmp] = useState(state?.employee || null);
   const [loading, setLoading] = useState(!state?.employee);
+  const [salaryGrowth, setSalaryGrowth] = useState(null);
+
+  // Salary revision history / growth
+  useEffect(() => {
+    const code = empCode || emp?.emp_code;
+    if (!code) return;
+    fetch(`${API_BASE}/salary-revisions/employee/${encodeURIComponent(code)}/growth`, {
+      headers: {
+        "Content-Type": "application/json",
+        "X-Tenant-Id": getTenantId(),
+        ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
+      },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setSalaryGrowth(data))
+      .catch(() => setSalaryGrowth(null));
+  }, [empCode, emp?.emp_code]);
 
   // Fetch employee if not passed via state
   useEffect(() => {
@@ -309,6 +326,21 @@ export default function EmployeeProfile() {
                 <InfoRow label="Other" value={emp.other_allowance ? `₹${emp.other_allowance}` : "-"} compact />
               </div>
             </div>
+            {salaryGrowth && (
+              <div className="border-t pt-3 mt-3">
+                <div className="text-xs text-slate-500 mb-2">Revision growth</div>
+                <InfoRow
+                  label="Overall growth"
+                  value={`${Number(salaryGrowth.overallGrowthPercent || 0).toFixed(2)}%`}
+                  highlight
+                />
+                <InfoRow
+                  label="Last revision"
+                  value={`${Number(salaryGrowth.lastRevisionGrowthPercent || 0).toFixed(2)}%`}
+                />
+                <InfoRow label="Revisions" value={salaryGrowth.revisionCount ?? 0} />
+              </div>
+            )}
           </InfoCard>
 
           {/* Bank & KYC */}
@@ -330,6 +362,57 @@ export default function EmployeeProfile() {
               </div>
             </div>
           </InfoCard>
+
+          {/* Salary revision history */}
+          {salaryGrowth?.history?.length > 0 && (
+            <InfoCard title="Salary Revision History" icon="📈" fullWidth>
+              <div className="overflow-x-auto -mx-1">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-slate-500 border-b">
+                      <th className="pb-2 pr-3">Effective</th>
+                      <th className="pb-2 pr-3 text-right">From</th>
+                      <th className="pb-2 pr-3 text-right">To</th>
+                      <th className="pb-2 pr-3 text-right">Growth</th>
+                      <th className="pb-2">Type / Remarks</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-50">
+                    {salaryGrowth.history.map((r) => (
+                      <tr key={r.id}>
+                        <td className="py-2 pr-3 whitespace-nowrap">{r.effectiveFrom}</td>
+                        <td className="py-2 pr-3 text-right">
+                          ₹{Number(r.previousTotal || 0).toLocaleString("en-IN")}
+                        </td>
+                        <td className="py-2 pr-3 text-right font-medium">
+                          ₹{Number(r.newTotal || 0).toLocaleString("en-IN")}
+                        </td>
+                        <td
+                          className={`py-2 pr-3 text-right font-semibold ${
+                            Number(r.growthPercent) > 0
+                              ? "text-emerald-600"
+                              : Number(r.growthPercent) < 0
+                              ? "text-red-600"
+                              : "text-slate-500"
+                          }`}
+                        >
+                          {Number(r.growthPercent || 0).toFixed(2)}%
+                        </td>
+                        <td className="py-2">
+                          <div className="text-xs text-slate-500">
+                            {(r.revisionType || "").replace(/_/g, " ")}
+                          </div>
+                          <div className="text-xs text-slate-700 truncate max-w-[220px]">
+                            {r.remarks || "—"}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </InfoCard>
+          )}
 
           {/* Deductions & Settings */}
           <InfoCard title="Statutory Deductions" icon="📋" fullWidth>
