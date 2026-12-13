@@ -60,6 +60,8 @@
       #sr-modal .btn-primary{background:#2563eb;color:#fff}
       #sr-modal .btn-ghost{background:#e2e8f0;color:#334155}
       #sr-modal .pos{color:#059669} #sr-modal .neg{color:#dc2626}
+      #sr-modal .sr-del{border:0;background:#fee2e2;color:#b91c1c;width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:14px;line-height:1}
+      #sr-modal .sr-del:hover{background:#fecaca}
       #sr-emp-list{max-height:200px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px}
       #sr-emp-list label{display:flex;gap:8px;align-items:center;padding:6px 10px;margin:0;border-bottom:1px solid #f8fafc}
     `;
@@ -203,7 +205,7 @@
       <div id="sr-growth" class="cards" style="display:none"></div>
       <div style="overflow:auto;margin-top:12px"><table><thead><tr>
         <th>Date</th><th>Employee</th><th style="text-align:right">From</th><th style="text-align:right">To</th><th style="text-align:right">Growth</th><th>Type</th>
-      </tr></thead><tbody id="sr-hist-body"><tr><td colspan="6">Load to view history</td></tr></tbody></table></div>`;
+      <th style="width:48px"></th></tr></thead><tbody id="sr-hist-body"><tr><td colspan="7">Load to view history</td></tr></tbody></table></div>`;
 
     document.getElementById("sr-emp").onchange = onEmpChange;
     document.getElementById("sr-base").oninput = updatePreview;
@@ -389,22 +391,56 @@
   function renderHistoryRows(rows) {
     const body = document.getElementById("sr-hist-body");
     if (!rows || !rows.length) {
-      body.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:20px">No revision history yet</td></tr>`;
+      body.innerHTML = `<tr><td colspan="7" style="text-align:center;color:#94a3b8;padding:20px">No revision history yet</td></tr>`;
       return;
     }
     body.innerHTML = rows
       .map((r) => {
         const g = Number(r.growthPercent || 0);
-        return `<tr>
+        const id = r.id != null ? r.id : "";
+        return `<tr data-id="${id}">
           <td>${r.effectiveFrom || (r.createdAt || "").slice(0, 10)}</td>
           <td><strong>${r.empCode || ""}</strong><div style="font-size:11px;color:#64748b">${r.employeeName || ""}</div></td>
           <td style="text-align:right">${inr(r.previousTotal)}</td>
           <td style="text-align:right"><strong>${inr(r.newTotal)}</strong></td>
           <td style="text-align:right" class="${g >= 0 ? "pos" : "neg"}">${g.toFixed(2)}%</td>
           <td style="font-size:11px;color:#64748b">${(r.revisionType || "").replace(/_/g, " ")}</td>
+          <td style="text-align:right">
+            <button type="button" class="sr-del" data-id="${id}" data-emp="${r.empCode || ""}" title="Remove revision & reset salary if latest">🗑</button>
+          </td>
         </tr>`;
       })
       .join("");
+    body.querySelectorAll(".sr-del").forEach((btn) => {
+      btn.onclick = () => deleteRevision(btn.getAttribute("data-id"), btn.getAttribute("data-emp"));
+    });
+  }
+
+  async function deleteRevision(id, empCode) {
+    if (!id) {
+      msg("err", "Missing revision id");
+      return;
+    }
+    const label = empCode || "this employee";
+    if (!confirm("Remove this salary revision for " + label + "?\n\nIf it is the latest change, salary will be reset to the previous amount.")) {
+      return;
+    }
+    msg("", "");
+    try {
+      const res = await fetch(API + "/salary-revisions/" + encodeURIComponent(id) + "?restoreSalary=true", {
+        method: "DELETE",
+        headers: headers(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.message || "Failed to remove revision");
+      }
+      msg("ok", data.message || "Revision removed");
+      await loadEmployees();
+      await loadRecent();
+    } catch (e) {
+      msg("err", e.message);
+    }
   }
 
   async function loadGrowth(code) {
