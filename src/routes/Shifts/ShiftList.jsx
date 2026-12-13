@@ -240,10 +240,14 @@ export default function ShiftList() {
                     <div className="font-medium text-slate-800">{shift.break_mins} min</div>
                   </div>
                   <div className="p-2 bg-slate-50 rounded-lg">
-                    <div className="text-slate-500 text-xs">Grace</div>
-                    <div className="font-medium text-slate-800">{shift.grace_in_mins}/{shift.grace_out_mins} min</div>
+                    <div className="text-slate-500 text-xs">Grace In (late)</div>
+                    <div className="font-medium text-slate-800">{shift.grace_in_mins} min</div>
                   </div>
-                  <div className="p-2 bg-slate-50 rounded-lg col-span-2">
+                  <div className="p-2 bg-slate-50 rounded-lg">
+                    <div className="text-slate-500 text-xs">Grace Out (early)</div>
+                    <div className="font-medium text-slate-800">{shift.grace_out_mins} min</div>
+                  </div>
+                  <div className="p-2 bg-slate-50 rounded-lg">
                     <div className="text-slate-500 text-xs">Rounding</div>
                     <div className="font-medium text-slate-800">{shift.rounding || "None"}</div>
                   </div>
@@ -362,7 +366,7 @@ export default function ShiftList() {
                 </div>
               </div>
 
-              {/* Settings */}
+              {/* Settings — Grace In = late arrival only; Grace Out = early exit only */}
               <div className="grid grid-cols-3 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-slate-600 mb-1">Break (min)</label>
@@ -374,22 +378,26 @@ export default function ShiftList() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-1">Grace In</label>
+                  <label className="block text-sm font-medium text-slate-600 mb-1">Grace In (min)</label>
                   <input
                     type="number"
+                    min="0"
                     className="w-full px-3 py-2.5 border rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none"
                     value={form.grace_in_mins}
                     onChange={(e) => setForm({ ...form, grace_in_mins: e.target.value })}
                   />
+                  <p className="text-[11px] text-slate-400 mt-1">Late arrival only (IN punch)</p>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-1">Grace Out</label>
+                  <label className="block text-sm font-medium text-slate-600 mb-1">Grace Out (min)</label>
                   <input
                     type="number"
+                    min="0"
                     className="w-full px-3 py-2.5 border rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none"
                     value={form.grace_out_mins}
                     onChange={(e) => setForm({ ...form, grace_out_mins: e.target.value })}
                   />
+                  <p className="text-[11px] text-slate-400 mt-1">Early exit only (OUT punch)</p>
                 </div>
               </div>
 
