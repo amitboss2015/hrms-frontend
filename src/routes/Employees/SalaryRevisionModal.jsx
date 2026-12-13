@@ -288,6 +288,40 @@ export default function SalaryRevisionModal({ open, onClose, employees = [], onD
     }
   }
 
+  async function removeRevision(rev) {
+    if (!rev?.id) return;
+    const label = rev.empCode || "this employee";
+    if (
+      !window.confirm(
+        `Remove this salary revision for ${label}?\n\nIf it is the latest change, salary will be reset to the previous amount.`
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch(
+        `${API_BASE}/salary-revisions/${encodeURIComponent(rev.id)}?restoreSalary=true`,
+        { method: "DELETE", headers: authHeaders() }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.message || "Failed to remove revision");
+      }
+      showMsg("success", data.message || "Revision removed");
+      if (histEmp) await loadGrowth(histEmp);
+      else {
+        setGrowth(null);
+        await loadRecent();
+      }
+      onDone?.();
+    } catch (e) {
+      showMsg("error", e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const toggleSelect = (code) => {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -682,6 +716,7 @@ export default function SalaryRevisionModal({ open, onClose, employees = [], onD
                       <th className="text-right px-3 py-2">To</th>
                       <th className="text-right px-3 py-2">Growth</th>
                       <th className="text-left px-3 py-2">Type</th>
+                      <th className="w-12 px-2 py-2" />
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -706,11 +741,22 @@ export default function SalaryRevisionModal({ open, onClose, employees = [], onD
                         <td className="px-3 py-2 text-xs text-slate-500">
                           {(r.revisionType || "").replace(/_/g, " ")}
                         </td>
+                        <td className="px-2 py-2 text-right">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            title="Remove revision & reset salary if latest"
+                            onClick={() => removeRevision(r)}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-red-50 text-red-700 hover:bg-red-100 disabled:opacity-50"
+                          >
+                            🗑
+                          </button>
+                        </td>
                       </tr>
                     ))}
                     {(growth?.history || recent).length === 0 && (
                       <tr>
-                        <td colSpan={6} className="px-3 py-8 text-center text-slate-400">
+                        <td colSpan={7} className="px-3 py-8 text-center text-slate-400">
                           No revision history yet
                         </td>
                       </tr>
