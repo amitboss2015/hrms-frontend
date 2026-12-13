@@ -14,10 +14,23 @@ const API_BASE =
     ? "http://localhost:8080/api"
     : "/api");
 
+function isFirebasePhoneBlocked(err) {
+  const message = err?.message || String(err || "");
+  return (
+    message.includes("auth/captcha-check-failed") ||
+    message.includes("CAPTCHA_CHECK_FAILED") ||
+    message.includes("auth/invalid-app-credential") ||
+    message.includes("INVALID_APP_CREDENTIAL") ||
+    message.includes("recaptcha") ||
+    message.includes("reCAPTCHA") ||
+    message.includes("Hostname match not found")
+  );
+}
+
 /**
  * Free-trial signup: Email ID + Mobile only.
- * Mobile verified via Firebase (same project as Prop Intel).
- * Company name is auto-created and shared by email after activation.
+ * Prefer Firebase phone OTP (Prop Intel project); if reCAPTCHA/SMS is blocked,
+ * fall back to server OTP delivered to the same email inbox.
  */
 function CompanyRegister() {
   // 1 = form, 2 = mobile OTP, 3 = email OTP, 4 = done
@@ -26,13 +39,16 @@ function CompanyRegister() {
   const [email, setEmail] = useState("");
   const [phoneOtp, setPhoneOtp] = useState("");
   const [emailOtp, setEmailOtp] = useState("");
+  const [phoneAuthMode, setPhoneAuthMode] = useState("firebase"); // firebase | server
   const [firebaseIdToken, setFirebaseIdToken] = useState("");
+  const [phoneToken, setPhoneToken] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [devOtp, setDevOtp] = useState("");
   const [doneEmail, setDoneEmail] = useState("");
   const [companyHint, setCompanyHint] = useState("");
+  const [activationPath, setActivationPath] = useState("");
 
   const api = async (path, body) => {
     const res = await fetch(`${API_BASE}${path}`, {
@@ -47,6 +63,16 @@ function CompanyRegister() {
     return data;
   };
 
+  const sendServerPhoneOtp = async () => {
+    const data = await api("/public/trial/otp/send", { channel: "PHONE", phone, email });
+    setPhoneAuthMode("server");
+    setFirebaseIdToken("");
+    setPhoneToken("");
+    setInfo(data.message || "Verification code sent");
+    if (data.devOtp) setDevOtp(data.devOtp);
+    setStep(2);
+  };
+
   const startTrial = async (e) => {
     e.preventDefault();
     setError("");
@@ -54,15 +80,31 @@ function CompanyRegister() {
     setDevOtp("");
     setLoading(true);
     try {
-      if (!isFirebaseConfigured()) {
-        throw new Error("Firebase is not configured. Check src/config/firebase.js");
-      }
       if (!email.includes("@") || phone.length !== 10) {
         throw new Error("Enter a valid email and 10-digit mobile number");
       }
-      const data = await sendFirebaseOtp(phone, "firebase-send-otp");
-      setInfo(data.message || "OTP sent to your mobile");
-      setStep(2);
+
+      // Firebase test number always uses Firebase path
+      const isTestPhone = phone === "9999000001";
+      if (isFirebaseConfigured() && (isTestPhone || true)) {
+        try {
+          const data = await sendFirebaseOtp(phone, "firebase-send-otp");
+          setPhoneAuthMode("firebase");
+          setInfo(data.message || "OTP sent to your mobile");
+          setStep(2);
+          return;
+        } catch (fbErr) {
+          if (isTestPhone || !isFirebasePhoneBlocked(fbErr)) {
+            throw fbErr;
+          }
+          // Real number + Firebase captcha/SMS blocked → email the mobile OTP
+          console.warn("[trial] Firebase phone blocked, falling back to email OTP", fbErr);
+          await sendServerPhoneOtp();
+          return;
+        }
+      }
+
+      await sendServerPhoneOtp();
     } catch (err) {
       setError(mapFirebaseError(err));
     } finally {
@@ -75,15 +117,27 @@ function CompanyRegister() {
     setError("");
     setLoading(true);
     try {
-      const idToken = await verifyFirebaseOtp(phoneOtp);
-      setFirebaseIdToken(idToken);
+      if (phoneAuthMode === "firebase") {
+        const idToken = await verifyFirebaseOtp(phoneOtp);
+        setFirebaseIdToken(idToken);
+        setPhoneToken("");
+      } else {
+        const verified = await api("/public/trial/otp/verify", {
+          channel: "PHONE",
+          phone,
+          otp: phoneOtp,
+        });
+        setPhoneToken(verified.verifiedToken);
+        setFirebaseIdToken("");
+      }
 
       const data = await api("/public/trial/otp/send", { channel: "EMAIL", email });
       setInfo(data.message || "OTP sent to your email");
       if (data.devOtp) setDevOtp(data.devOtp);
       setStep(3);
     } catch (err) {
-      setError(err?.code || err?.message?.includes?.("auth/") ? mapFirebaseError(err) : err.message || mapFirebaseError(err));
+      const msg = err?.message || "";
+      setError(msg.includes("auth/") || err?.code ? mapFirebaseError(err) : msg || mapFirebaseError(err));
     } finally {
       setLoading(false);
     }
@@ -100,14 +154,23 @@ function CompanyRegister() {
         otp: emailOtp,
       });
 
-      const reg = await api("/public/trial/register", {
+      const payload = {
         phone,
         email,
-        firebaseIdToken,
         emailToken: verified.verifiedToken,
-      });
+      };
+      if (phoneAuthMode === "firebase") {
+        payload.firebaseIdToken = firebaseIdToken;
+      } else {
+        payload.phoneToken = phoneToken;
+      }
+
+      const reg = await api("/public/trial/register", payload);
       setDoneEmail(email);
       setCompanyHint(reg.subdomain || "");
+      const msg = reg.message || "";
+      const m = msg.match(/(\/activate\/[A-Za-z0-9_-]+)/);
+      setActivationPath(m ? m[1] : "");
       setStep(4);
     } catch (err) {
       setError(err.message);
@@ -120,9 +183,22 @@ function CompanyRegister() {
     setError("");
     setLoading(true);
     try {
-      const data = await resendFirebaseOtp(phone, "firebase-send-otp");
-      setInfo(data.message || "OTP resent");
+      if (phoneAuthMode === "firebase") {
+        const data = await resendFirebaseOtp(phone, "firebase-send-otp");
+        setInfo(data.message || "OTP resent");
+      } else {
+        await sendServerPhoneOtp();
+      }
     } catch (err) {
+      if (phoneAuthMode === "firebase" && isFirebasePhoneBlocked(err)) {
+        try {
+          await sendServerPhoneOtp();
+          return;
+        } catch (fallbackErr) {
+          setError(fallbackErr.message || mapFirebaseError(err));
+          return;
+        }
+      }
       setError(mapFirebaseError(err));
     } finally {
       setLoading(false);
@@ -174,10 +250,12 @@ function CompanyRegister() {
       <div className="text-center space-y-4">
         <div className="text-5xl">✉️</div>
         <p className="text-slate-600 text-sm">
-          We sent an activation link to <strong className="text-indigo-600">{doneEmail}</strong>.
+          {activationPath
+            ? "Email delivery is temporarily unavailable — use the activation button below."
+            : <>We sent an activation link to <strong className="text-indigo-600">{doneEmail}</strong>.</>}
         </p>
         <ol className="text-left text-sm text-slate-600 space-y-2 bg-slate-50 rounded-xl p-4 border">
-          <li>1. Open the activation link in your email</li>
+          <li>1. Open the activation link</li>
           <li>2. Your company workspace is created automatically</li>
           <li>3. You receive username, password, company ID &amp; login URL by email</li>
           <li>4. Sign in and start using ChandraHR</li>
@@ -187,12 +265,22 @@ function CompanyRegister() {
             Provisional code: <code>{companyHint}</code>
           </p>
         )}
-        <Link
-          to="/login"
-          className="inline-block mt-2 px-5 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium"
-        >
-          Go to Login
-        </Link>
+        <div className="flex flex-col gap-2 mt-2">
+          {activationPath && (
+            <Link
+              to={activationPath}
+              className="inline-block px-5 py-2.5 bg-emerald-600 text-white rounded-lg text-sm font-medium"
+            >
+              Activate now →
+            </Link>
+          )}
+          <Link
+            to="/login"
+            className="inline-block px-5 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium"
+          >
+            Go to Login
+          </Link>
+        </div>
       </div>
     );
   }
@@ -246,12 +334,18 @@ function CompanyRegister() {
   }
 
   if (step === 2) {
+    const subtitle =
+      phoneAuthMode === "server"
+        ? `Code sent to ${email} (for +91 ${phone})`
+        : `Enter the OTP sent to +91 ${phone}`;
     return shell(
       "Verify mobile",
-      `Enter the OTP sent to +91 ${phone}`,
+      subtitle,
       <form onSubmit={verifyMobileAndSendEmailOtp} className="space-y-4">
         <label className="block text-sm">
-          <span className="font-medium text-slate-700">Mobile OTP</span>
+          <span className="font-medium text-slate-700">
+            {phoneAuthMode === "server" ? "Verification code" : "Mobile OTP"}
+          </span>
           <input
             className="mt-1 w-full border rounded-lg px-3 py-2 tracking-widest text-center text-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
             value={phoneOtp}
@@ -260,9 +354,14 @@ function CompanyRegister() {
             required
           />
         </label>
-        {phone === "9999000001" && (
+        {phone === "9999000001" && phoneAuthMode === "firebase" && (
           <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
             Firebase test number — use OTP <strong>654321</strong> (no SMS).
+          </p>
+        )}
+        {phoneAuthMode === "server" && (
+          <p className="text-xs text-slate-600 bg-slate-50 border rounded-lg px-3 py-2">
+            SMS via Firebase is temporarily unavailable on this domain. Check your email for the code.
           </p>
         )}
         <button
@@ -273,19 +372,17 @@ function CompanyRegister() {
         </button>
         <div className="flex items-center justify-between text-sm">
           <button type="button" disabled={loading} className="text-indigo-600 font-medium" onClick={onResendSms}>
-            Resend SMS
+            Resend code
           </button>
           <button type="button" className="text-slate-500" onClick={() => setStep(1)}>
             Change details
           </button>
         </div>
-        {/* Keep a hidden anchor so resend can re-bind invisible reCAPTCHA */}
         <button id="firebase-send-otp" type="button" className="hidden" aria-hidden="true" tabIndex={-1} />
       </form>
     );
   }
 
-  // step 3 — email OTP
   return shell(
     "Verify email",
     `Enter the code sent to ${email}`,

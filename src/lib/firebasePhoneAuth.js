@@ -127,7 +127,7 @@ export function mapFirebaseError(err) {
     return 'This domain is not authorized in Firebase. Add chandrahr.in under Authorized domains.';
   }
   if (message.includes('auth/captcha-check-failed') || message.includes('CAPTCHA_CHECK_FAILED')) {
-    return 'reCAPTCHA failed. Refresh and retry.';
+    return 'Phone SMS captcha failed. We will try sending the code to your email instead — click Continue again if needed.';
   }
   if (message.includes('auth/invalid-app-credential') || message.includes('INVALID_APP_CREDENTIAL')) {
     return 'Phone verification failed (app credential). Use test number 9999000001 / OTP 654321, or check Firebase phone auth setup.';
